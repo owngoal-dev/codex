@@ -1,39 +1,32 @@
 diff --git a/codex-rs/shell-command/src/shell_detect.rs b/codex-rs/shell-command/src/shell_detect.rs
 --- a/codex-rs/shell-command/src/shell_detect.rs
 +++ b/codex-rs/shell-command/src/shell_detect.rs
-@@ -189,6 +189,19 @@ fn get_elevated_sandbox_compatible_powershell_path(
-     None
- }
- 
-+#[cfg(target_os = "ios")]
-+fn roothide_shell(binary_name: &str) -> Option<PathBuf> {
-+    let executable_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
-+    ["bin", "usr/bin"].into_iter().find_map(|directory| {
-+        file_exists(
-+            &executable_dir
-+                .join(".jbroot")
-+                .join(directory)
-+                .join(binary_name),
-+        )
-+    })
-+}
-+
- fn get_shell_path(
-     shell_type: ShellType,
-     binary_name: &str,
-@@ -206,6 +219,11 @@ fn get_shell_path(
+@@ -229,6 +229,24 @@ fn get_shell_path(
          return Some(path);
      }
  
 +    #[cfg(target_os = "ios")]
-+    if let Some(path) = roothide_shell(binary_name) {
-+        return Some(path);
++    {
++        fn roothide_shell(binary_name: &str) -> Option<PathBuf> {
++            let executable_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
++            ["bin", "usr/bin"].into_iter().find_map(|directory| {
++                file_exists(
++                    &executable_dir
++                        .join(".jbroot")
++                        .join(directory)
++                        .join(binary_name),
++                )
++            })
++        }
++        if let Some(path) = roothide_shell(binary_name) {
++            return Some(path);
++        }
 +    }
 +
      for path in fallback_paths {
          if let Some(path) = file_exists(std::path::Path::new(path)) {
              return Some(path);
-@@ -215,7 +233,12 @@ fn get_shell_path(
+@@ -239,7 +257,12 @@ fn get_shell_path(
      None
  }
  
@@ -47,7 +40,7 @@ diff --git a/codex-rs/shell-command/src/shell_detect.rs b/codex-rs/shell-command
  
  fn get_zsh_shell() -> Option<DetectedShell> {
      let shell_path = get_shell_path(ShellType::Zsh, "zsh", ZSH_FALLBACK_PATHS);
-@@ -226,7 +249,12 @@ fn get_zsh_shell() -> Option<DetectedShell> {
+@@ -250,7 +273,12 @@ fn get_zsh_shell() -> Option<DetectedShell> {
      })
  }
  
@@ -61,7 +54,7 @@ diff --git a/codex-rs/shell-command/src/shell_detect.rs b/codex-rs/shell-command
  
  fn get_bash_shell() -> Option<DetectedShell> {
      let shell_path = get_shell_path(ShellType::Bash, "bash", BASH_FALLBACK_PATHS);
-@@ -237,7 +265,12 @@ fn get_bash_shell() -> Option<DetectedShell> {
+@@ -261,7 +289,12 @@ fn get_bash_shell() -> Option<DetectedShell> {
      })
  }
  
@@ -75,7 +68,7 @@ diff --git a/codex-rs/shell-command/src/shell_detect.rs b/codex-rs/shell-command
  
  fn get_sh_shell() -> Option<DetectedShell> {
      let shell_path = get_shell_path(ShellType::Sh, "sh", SH_FALLBACK_PATHS);
-@@ -321,7 +354,10 @@ pub fn ultimate_fallback_shell() -> DetectedShell {
+@@ -345,7 +378,10 @@ pub fn ultimate_fallback_shell() -> DetectedShell {
      } else {
          DetectedShell {
              shell_type: ShellType::Sh,
@@ -87,7 +80,7 @@ diff --git a/codex-rs/shell-command/src/shell_detect.rs b/codex-rs/shell-command
          }
      }
  }
-@@ -355,7 +391,7 @@ pub fn default_user_shell_from_path(user_shell_path: Option<PathBuf>) -> Detecte
+@@ -379,7 +415,7 @@ pub fn default_user_shell_from_path(user_shell_path: Option<PathBuf>) -> Detecte
              .and_then(|shell| detect_shell_type(&shell))
              .and_then(get_shell);
  

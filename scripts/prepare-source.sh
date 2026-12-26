@@ -41,6 +41,7 @@ cargo_version="${package_version%%-*}"
 stamp_input="$UPSTREAM_REPO@$UPSTREAM_REF"$'\n'
 stamp_input+="cargo-version $cargo_version"$'\n'
 stamp_input+="$(shasum -a 256 "$repository_root/scripts/apply-patch.py" | cut -d ' ' -f 1)"$'\n'
+stamp_input+="$(shasum -a 256 "$repository_root/scripts/patch-ios-manifests.py" | cut -d ' ' -f 1)"$'\n'
 for patch in "${patches[@]}"; do
     stamp_input+="$(shasum -a 256 "$patch" | cut -d ' ' -f 1)  $(basename "$patch")"$'\n'
 done
@@ -80,6 +81,8 @@ for patch in "${patches[@]}"; do
         exit 65
     fi
 done
+
+python3 "$repository_root/scripts/patch-ios-manifests.py" "$work_dir"
 
 # A patch can apply cleanly and still break a manifest, e.g. by adding a
 # target table that upstream has since added too. Cargo would only say so at

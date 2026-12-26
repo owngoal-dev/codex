@@ -95,6 +95,7 @@ packaging/DEBIAN/control     control template (@PLACEHOLDER@ substituted)
 packaging/codex.entitlements  what the signed binary carries, and why
 packaging/codex.launcher.c    Mach-O /usr/bin/codex → the real binary in libexec
 scripts/prepare-source.sh    fetch + patch (idempotent, stamped)
+scripts/patch-ios-manifests.py  semantic, drift-tolerant iOS Cargo.toml adjustments
 scripts/rebase-patches.sh    re-target patches/ at a new upstream sha
 scripts/prepare-rusty-v8.sh  fetch matching full recursive V8 source
 scripts/build-ios.sh         build CLI + Code Mode host, verify both Mach-Os
@@ -114,11 +115,12 @@ build/                       everything generated; not source
   `patches/`, then move the pin (`scripts/follow-upstream.sh`) and `make check`.
   Upstream trees newer than 0.152 commit the real workspace version instead of
   the `0.0.0` placeholder; `prepare-source.sh` accepts either and refuses any
-  other value as a pin/version mismatch. Dependency-only replacements may use
-  zero-context hunks to avoid coupling to neighboring crate versions; preparation
-  uses `scripts/apply-patch.py` to require one exact match before
-  `git apply --unidiff-zero`. `make check` verifies relocation and rejects
-  incompatible or ambiguous dependency changes.
+  other value as a pin/version mismatch. iOS-specific Cargo manifest dependency
+  adjustments (`arboard` Wayland feature split and excluding `mxc-sdk` on iOS)
+  are applied semantically by `scripts/patch-ios-manifests.py` and verified via
+  `tomllib` so upstream crate version bumps or neighboring dependency edits do
+  not break `Follow upstream`. `make check` tests both `apply-patch.py` and
+  `patch-ios-manifests.py`.
 - `make build` — cross-compile and verify the Mach-O is iOS
 - `make debs` — both packages plus `SHA256SUMS`; what CI releases. On the
   macOS runner this takes 2 to 4 hours because V8 is built from source; the
