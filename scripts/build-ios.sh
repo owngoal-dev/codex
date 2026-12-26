@@ -70,6 +70,8 @@ cargo_home="$scratch_dir/cargo-home"
 mkdir -p "$cargo_home"
 export CARGO_HOME="$cargo_home"
 export CARGO_TARGET_DIR="$scratch_dir/target"
+export CARGO_NET_GIT_FETCH_WITH_CLI=true
+export GIT_TERMINAL_PROMPT=0
 # rustc embeds source paths (panic locations, debug info) for the checkout and
 # every registry crate. Remap them so the binary does not carry the build
 # machine's directories. Upstream sets no rustflags for the iOS target, so
@@ -79,15 +81,103 @@ export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$src_dir=/src --remap-path-
 rusty_v8_root="$scratch_dir/rusty-v8"
 "$repository_root/scripts/prepare-rusty-v8.sh" "$rusty_v8_root" >&2
 
-locked_v8_version="$(awk '
-    $0 == "name = \"v8\"" { in_v8 = 1; next }
-    in_v8 && $1 == "version" { gsub(/\"/, "", $3); print $3; exit }
-' "$cargo_root/Cargo.lock")"
+read -r locked_v8_version locked_v8_source <<<"$(python3 - "$cargo_root/Cargo.lock" <<'PY'
+from pathlib import Path
+import sys
+import tomllib
+
+lock = tomllib.loads(Path(sys.argv[1]).read_text())
+packages = [pkg for pkg in lock.get("package", []) if pkg.get("name") == "v8"]
+if len(packages) != 1:
+    raise SystemExit(f"error: expected 1 v8 package in Cargo.lock, found {len(packages)}")
+pkg = packages[0]
+print(pkg.get("version", ""), pkg.get("source", ""))
+PY
+)"
 source_v8_version="$(sed -n 's/^version = "\([^"]*\)"/\1/p' "$rusty_v8_root/Cargo.toml" | head -n1)"
 [[ -n "$locked_v8_version" && "$source_v8_version" == "$locked_v8_version" ]] || {
     echo "error: Cargo.lock needs v8 ${locked_v8_version:-unknown}, but RUSTY_V8_REF provides ${source_v8_version:-unknown}" >&2
     exit 65
 }
+if [[ "$locked_v8_source" == git+*#* ]]; then
+    locked_v8_rev="${locked_v8_source##*#}"
+    [[ "$RUSTY_V8_REF" == "$locked_v8_rev" ]] || {
+        echo "error: Cargo.lock pins v8 git rev $locked_v8_rev, but RUSTY_V8_REF is $RUSTY_V8_REF" >&2
+        exit 65
+    }
+fi
+
+libclang_path="${LIBCLANG_PATH:-$(dirname "$(dirname "$(xcrun --find clang)")")/lib}"
+[[ -f "$libclang_path/libclang.dylib" ]] || {
+    echo "error: bindgen needs libclang 19+; set LIBCLANG_PATH to a directory containing libclang.dylib" >&2
+    exit 69
+}
+
+# Point the workspace's [patch.crates-io].v8 at the locally prepared rusty_v8
+# checkout before any Cargo invocation. Otherwise Cargo tries to clone
+# rusty_v8 and all of its Chromium submodules itself via libgit2, even when
+# building codex-cli (which does not link V8).
+manifest_file="$cargo_root/Cargo.toml"
+manifest_backup="$scratch_dir/Cargo.toml.before-ios-build"
+lock_file="$cargo_root/Cargo.lock"
+lock_backup="$scratch_dir/Cargo.lock.before-ios-build"
+/usr/bin/ditto "$manifest_file" "$manifest_backup"
+/usr/bin/ditto "$lock_file" "$lock_backup"
+restore_cargo_manifests() {
+    /usr/bin/ditto "$manifest_backup" "$manifest_file"
+    /usr/bin/ditto "$lock_backup" "$lock_file"
+}
+trap restore_cargo_manifests EXIT
+
+python3 - "$manifest_file" "$rusty_v8_root" <<'PY'
+from pathlib import Path
+import json
+import re
+import sys
+import tomllib
+
+manifest = Path(sys.argv[1])
+v8_path = sys.argv[2]
+replacement = f"v8 = {{ path = {json.dumps(v8_path)} }}\n"
+lines = manifest.read_text().splitlines(keepends=True)
+
+out = []
+in_patch = False
+found_patch = False
+replaced = False
+for line in lines:
+    stripped = line.strip()
+    if stripped.startswith("[") and stripped.endswith("]"):
+        if in_patch and not replaced:
+            out.append(replacement)
+            replaced = True
+        in_patch = stripped == "[patch.crates-io]"
+        if in_patch:
+            found_patch = True
+        out.append(line)
+        continue
+    if in_patch and re.match(r"^v8\s*=", stripped):
+        if not replaced:
+            out.append(replacement)
+            replaced = True
+        continue
+    out.append(line)
+
+if in_patch and not replaced:
+    out.append(replacement)
+    replaced = True
+if not found_patch:
+    if out and not out[-1].endswith("\n"):
+        out[-1] += "\n"
+    out.append("\n[patch.crates-io]\n")
+    out.append(replacement)
+
+updated = "".join(out)
+parsed = tomllib.loads(updated)
+if parsed.get("patch", {}).get("crates-io", {}).get("v8") != {"path": v8_path}:
+    raise SystemExit("error: failed to patch [patch.crates-io].v8 to local rusty_v8 checkout")
+manifest.write_text(updated)
+PY
 
 # Host rustc would happily emit a darwin Mach-O if the target flag is dropped.
 # The vtool check below is the backstop; this is the front.
@@ -100,19 +190,6 @@ source_v8_version="$(sed -n 's/^version = "\([^"]*\)"/\1/p' "$rusty_v8_root/Carg
         --bin "$CARGO_BIN"
 ) >&2
 
-libclang_path="${LIBCLANG_PATH:-$(dirname "$(dirname "$(xcrun --find clang)")")/lib}"
-[[ -f "$libclang_path/libclang.dylib" ]] || {
-    echo "error: bindgen needs libclang 19+; set LIBCLANG_PATH to a directory containing libclang.dylib" >&2
-    exit 69
-}
-v8_patch="patch.crates-io.v8.path=\"$rusty_v8_root\""
-lock_file="$cargo_root/Cargo.lock"
-lock_backup="$scratch_dir/Cargo.lock.before-code-mode-host"
-/usr/bin/ditto "$lock_file" "$lock_backup"
-restore_cargo_lock() {
-    /usr/bin/ditto "$lock_backup" "$lock_file"
-}
-trap restore_cargo_lock EXIT
 (
     cd "$cargo_root"
     export V8_FROM_SOURCE=1
@@ -123,10 +200,9 @@ trap restore_cargo_lock EXIT
         --release \
         --target "$rust_target" \
         --package "$CODE_MODE_HOST_PACKAGE" \
-        --bin "$CODE_MODE_HOST_BIN" \
-        --config "$v8_patch"
+        --bin "$CODE_MODE_HOST_BIN"
 ) >&2
-restore_cargo_lock
+restore_cargo_manifests
 trap - EXIT
 
 binary_names=("$CARGO_BIN" "$CODE_MODE_HOST_BIN")

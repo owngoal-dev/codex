@@ -45,10 +45,16 @@ jobs:
           ldid -h 2>&1 | head -n1 || true
           dpkg-deb --version | head -n1
 
+      - name: Read Rust toolchain
+        id: toolchain
+        run: |
+          source configuration/upstream.env
+          echo "channel=${RUST_TOOLCHAIN}" >>"$GITHUB_OUTPUT"
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: "1.95.0"
+          toolchain: ${{ steps.toolchain.outputs.channel }}
           targets: aarch64-apple-ios
 
       - name: Set version from tag

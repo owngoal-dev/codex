@@ -1,0 +1,14 @@
+diff --git a/codex-rs/mxc-sandbox/Cargo.toml b/codex-rs/mxc-sandbox/Cargo.toml
+--- a/codex-rs/mxc-sandbox/Cargo.toml
++++ b/codex-rs/mxc-sandbox/Cargo.toml
+@@ -24,1 +24,0 @@
+-mxc-sdk = { workspace = true }
+@@ -39,4 +38,8 @@ windows-sys = { workspace = true, features = [
+     "Win32_UI_Shell",
+ ] }
+ 
++# mxc-sdk gates mxc_engine::run to windows/linux/macos and does not compile for iOS.
++[target.'cfg(not(target_os = "ios"))'.dependencies]
++mxc-sdk = { workspace = true }
++
+ [dev-dependencies]

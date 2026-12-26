@@ -8,8 +8,8 @@ import unittest
 ROOT = Path(__file__).resolve().parent.parent
 PATCH = (ROOT / "patches/0002-ios-no-wayland-arboard.patch").read_text()
 WORKSPACE_PATCH = PATCH.split("diff --git a/codex-rs/tui/Cargo.toml", 1)[0]
-BEFORE = 'arboard = { version = "3", features = ["wayland-data-control"] }'
-AFTER = 'arboard = { version = "3" }'
+BEFORE = 'arboard = { version = "3.7", features = ["wayland-data-control"] }'
+AFTER = 'arboard = { version = "3.7" }'
 
 
 class DependencyPatchTests(unittest.TestCase):
@@ -68,7 +68,7 @@ new file mode 100644
         self.assertEqual(actual, source)
 
     def test_incompatible_declaration_fails_without_modifying_source(self):
-        source = BEFORE.replace('"3"', '"4"') + "\n"
+        source = BEFORE.replace('"3.7"', '"4"') + "\n"
         result, actual = self.apply(source)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(actual, source)
