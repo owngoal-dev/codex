@@ -143,6 +143,7 @@ lines = manifest.read_text().splitlines(keepends=True)
 
 out = []
 in_patch = False
+in_v8_subtable = False
 found_patch = False
 replaced = False
 for line in lines:
@@ -151,10 +152,16 @@ for line in lines:
         if in_patch and not replaced:
             out.append(replacement)
             replaced = True
+        in_v8_subtable = stripped == "[patch.crates-io.v8]"
+        if in_v8_subtable:
+            in_patch = False
+            continue
         in_patch = stripped == "[patch.crates-io]"
         if in_patch:
             found_patch = True
         out.append(line)
+        continue
+    if in_v8_subtable:
         continue
     if in_patch and re.match(r"^v8\s*=", stripped):
         if not replaced:
