@@ -157,14 +157,27 @@ and verify the extracted signature after packaging; a correct package layout
 alone does not establish access to RootHide's app-container installation path.
 Source: https://github.com/roothide/Developer/blob/main/README.md
 
-For payloads that do not use vroot, the Mach-O launcher asks RootHide's
-`/usr/lib/libroot.dylib` for the physical bootstrap root, then exports physical
-PATH, SHELL and default CA/browser paths. The rootless build compiles in
-`/var/jb` and does not load libroot. Preserve explicit CA/browser settings and
-already physical or custom SHELL paths. `execv` is intentional in this tiny,
-single-threaded launcher: replacing it with a shell script breaks direct
+For payloads that do not use vroot, the Mach-O launcher resolves RootHide's
+physical bootstrap root without a hard `libroot.dylib` dependency: it first
+derives `<jbroot>` directly from `_NSGetExecutablePath` + `realpath` by
+stripping `/usr/bin/<program>`, then falls back to `<exe_dir>/.jbroot`, then
+`libroothide.dylib` (`jbroot("/")`), and only last `libroot.dylib`
+(`libroot_get_jbroot_prefix`). It then exports physical `PATH`, `SHELL`, and
+default CA/browser paths; when `SHELL` is unset, empty, or non-executable it
+probes `<prefix>/{bin,usr/bin}/{zsh,bash,sh}` so hooks and subprocesses never
+fall back to a nonexistent `/bin/sh`. The rootless build compiles in `/var/jb`
+and does not load any dylib. Preserve explicit CA/browser settings and already
+physical or custom executable `SHELL` paths. `execv` is intentional in this
+tiny, single-threaded launcher: replacing it with a shell script breaks direct
 execution from fish because the kernel cannot resolve RootHide's `/bin/sh`
 shebang. Both launcher and payload are separately signed. Test the installed
 package from sh, zsh and fish on a RootHide device.
 Do not add vroot to a payload while retaining a launcher that exports physical
 paths: the filesystem view must remain consistent across the boundary.
+
+In patched Rust code, `0001-probe-bootstrap-shells.patch` probes RootHide
+`.jbroot` (and the executable's bootstrap ancestor) in both `get_shell_path()`
+and `ultimate_fallback_shell()`, and `0005-ios-bootstrap-posix-shell.patch`
+applies the same `.jbroot` -> `/var/jb/bin/sh` -> `/bin/sh` probe to
+`codex-hooks` (`command_runner.rs`) and `codex-app-server-daemon`
+(`install_lock.rs`).

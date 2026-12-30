@@ -1,0 +1,122 @@
+diff --git a/codex-rs/app-server-daemon/src/install_lock.rs b/codex-rs/app-server-daemon/src/install_lock.rs
+--- a/codex-rs/app-server-daemon/src/install_lock.rs
++++ b/codex-rs/app-server-daemon/src/install_lock.rs
+@@ -22,13 +22,53 @@ impl Drop for InstallLock {
+     }
+ }
+ 
++#[cfg(target_os = "ios")]
++fn ios_bootstrap_posix_shell() -> std::path::PathBuf {
++    if let Ok(executable) = std::env::current_exe()
++        && let Some(directory) = executable.parent()
++    {
++        for candidate in [
++            directory.join(".jbroot/bin/sh"),
++            directory.join(".jbroot/usr/bin/sh"),
++        ] {
++            if candidate.is_file() {
++                return candidate;
++            }
++        }
++        if let Some(root) = directory
++            .parent()
++            .filter(|parent| parent.file_name().is_some_and(|name| name == "libexec"))
++            .and_then(Path::parent)
++            .filter(|parent| parent.file_name().is_some_and(|name| name == "usr"))
++            .and_then(Path::parent)
++            .filter(|root| *root != Path::new("/"))
++        {
++            for candidate in [root.join("bin/sh"), root.join("usr/bin/sh")] {
++                if candidate.is_file() {
++                    return candidate;
++                }
++            }
++        }
++    }
++    for candidate in ["/var/jb/bin/sh", "/var/jb/usr/bin/sh", "/bin/sh"] {
++        if Path::new(candidate).is_file() {
++            return std::path::PathBuf::from(candidate);
++        }
++    }
++    std::path::PathBuf::from("/bin/sh")
++}
++
+ pub(crate) async fn acquire_install_lock(root: &Path) -> Result<InstallLock> {
+     let lock = root.join("install.lock");
+     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+     #[cfg(unix)]
+     let use_lockf = {
++        #[cfg(target_os = "ios")]
++        let shell = ios_bootstrap_posix_shell();
++        #[cfg(not(target_os = "ios"))]
++        let shell = "/bin/sh";
+         // Match the installer so both processes coordinate on the same lock.
+-        let choice = tokio::process::Command::new("/bin/sh")
++        let choice = tokio::process::Command::new(shell)
+             .args(["-c", if cfg!(target_os = "macos") {
+                 "if command -v lockf >/dev/null 2>&1; then exit 0; elif command -v flock >/dev/null 2>&1; then exit 1; else exit 2; fi"
+             } else {
+diff --git a/codex-rs/hooks/src/engine/command_runner.rs b/codex-rs/hooks/src/engine/command_runner.rs
+--- a/codex-rs/hooks/src/engine/command_runner.rs
++++ b/codex-rs/hooks/src/engine/command_runner.rs
+@@ -548,6 +548,42 @@ fn build_command(
+     command
+ }
+ 
++#[cfg(target_os = "ios")]
++fn ios_bootstrap_posix_shell(fallback_program: &str) -> OsString {
++    if let Ok(executable) = std::env::current_exe()
++        && let Some(directory) = executable.parent()
++    {
++        for candidate in [
++            directory.join(".jbroot/bin/sh"),
++            directory.join(".jbroot/usr/bin/sh"),
++        ] {
++            if candidate.is_file() {
++                return candidate.into_os_string();
++            }
++        }
++        if let Some(root) = directory
++            .parent()
++            .filter(|parent| parent.file_name().is_some_and(|name| name == "libexec"))
++            .and_then(Path::parent)
++            .filter(|parent| parent.file_name().is_some_and(|name| name == "usr"))
++            .and_then(Path::parent)
++            .filter(|root| *root != Path::new("/"))
++        {
++            for candidate in [root.join("bin/sh"), root.join("usr/bin/sh")] {
++                if candidate.is_file() {
++                    return candidate.into_os_string();
++                }
++            }
++        }
++    }
++    for candidate in ["/var/jb/bin/sh", "/var/jb/usr/bin/sh", fallback_program] {
++        if Path::new(candidate).is_file() {
++            return OsString::from(candidate);
++        }
++    }
++    OsString::from(fallback_program)
++}
++
+ fn default_shell_program(environment: &[(OsString, OsString)]) -> OsString {
+     #[cfg(windows)]
+     let (environment_variable, fallback_program) = ("COMSPEC", "cmd.exe");
+@@ -570,7 +606,16 @@ fn default_shell_program(environment: &[(OsString, OsString)]) -> OsString {
+             }
+         })
+         .map(|(_, value)| value.clone())
+-        .unwrap_or_else(|| OsString::from(fallback_program))
++        .unwrap_or_else(|| {
++            #[cfg(target_os = "ios")]
++            {
++                ios_bootstrap_posix_shell(fallback_program)
++            }
++            #[cfg(not(target_os = "ios"))]
++            {
++                OsString::from(fallback_program)
++            }
++        })
+ }
+ 
+ #[cfg(test)]
