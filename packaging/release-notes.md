@@ -33,7 +33,10 @@ Verify your download against `SHA256SUMS`.
 This build follows the newest stable Codex release and includes native package
 details with release notes in Sileo. Dependency patches tolerate unrelated
 upstream manifest additions.
-CLI startup passes bootstrap paths to payloads that use the physical filesystem;
-RootHide virtual-filesystem utilities retain their official import rewriting.
+CLI startup derives the RootHide physical bootstrap root directly from its
+executable path (with `.jbroot`, `libroothide.dylib`, and `libroot.dylib`
+fallbacks, removing the hard `libroot.dylib` runtime dependency), repairs unset
+or non-executable `SHELL`, and probes the bootstrap POSIX shell in shell
+fallback, hooks, and daemon install locking.
 RootHide device validation is pending; a successful build is not a claim that
 all interactive runtime paths have been tested.
